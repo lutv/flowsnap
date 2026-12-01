@@ -1,160 +1,113 @@
 # 📸 FlowSnap
 
-**Autonomous UI Action Recorder & Intelligent SOP Synthesizer**  
+**Hybrid UI Action Recorder & Intelligent SOP Studio**  
 *Open-source, 100% lokal, privasi aman, gratis tanpa batas dokumen.*
 
-FlowSnap adalah alternatif mandiri lokal untuk alat dokumentasi alur kerja seperti Scribe dan Tango. Berjalan sepenuhnya di komputer lokal tanpa mengirim tangkapan layar ke cloud publik pihak ketiga.
+FlowSnap adalah alternatif mandiri lokal untuk alat dokumentasi alur kerja seperti Scribe dan Tango. Berjalan sepenuhnya di komputer lokal dengan dua mode perekaman:
+- **Browser Extension (Chrome / Edge Manifest V3)** untuk merekam workflow harian langsung di browser utama Anda (tetap login SSO, 2FA, cookies, dan VPN).
+- **Playwright & MCP Worker** untuk perekaman headless otonom oleh AI Coding Agent (`flowsnap-mcp`) maupun automasi CI/CD.
+
+---
+
+## 🖼️ Tampilan Produk
+
+| Recorder (Live Stream) | Library & Export |
+| :---: | :---: |
+| ![Recorder](docs/screenshots/01-recorder.png) | ![Library](docs/screenshots/02-library.png) |
+
+| Step Editor | Visual Blur / Redaction Editor |
+| :---: | :---: |
+| ![Step Editor](docs/screenshots/03-step-editor.png) | ![Redaction Canvas](docs/screenshots/04-redaction-canvas.png) |
+
+| SOP Viewer (Hasil Akhir) | Config, Profile & AI |
+| :---: | :---: |
+| ![SOP Viewer](docs/screenshots/05-sop-viewer.png) | ![Config](docs/screenshots/06-config.png) |
+
+> Screenshot dihasilkan otomatis dari demo rekaman lokal (`npm run screenshots`). Field sensitif seperti API token ter-blur otomatis sebelum capture.
 
 ---
 
 ## ✨ Fitur Unggulan
 
-1. **Dual-Capture Otomatis (Aksi + Hasil)**:
-   - **Action**: Menyorot elemen yang harus diklik (tombol, link, menu, input) dengan border merah neon + badge bulat penanda klik.
-   - **Result**: Otomatis menangkap perubahan tampilan layar setelah aksi diproses (modal terbuka, form tersimpan, tabel termuat).
-2. **Auto-Redaction & Privasi Keamanan**:
-   - Otomatis menyamarkan input kata sandi (`type="password"`), token API, PIN, CVV, dan nomor rekening.
-   - Mengaburkan elemen sensitif di DOM (`filter: blur(10px)`) tepat saat tangkapan layar diambil.
-   - Menghindari kebocoran data rahasia pada penamaan file gambar dan manifes `steps.json`.
-3. **Interactive Web Viewer & Print Stylesheet**:
-   - Dilengkapi **In-Place Lightbox Zoom**: Klik tangkapan layar untuk melihat detail gambar resolusi penuh tanpa membuka tab baru (ESC untuk menutup).
-   - Bar navigasi cepat (`#step-1`, `#step-2`) untuk melompat antar langkah.
-   - `@media print` bawaan agar dokumen siap dicetak atau disimpan ke PDF via browser (Ctrl+P) dengan tata letak putih bersih.
-4. **Multi-Trigger Fleksibel**:
-   - **Klik Mouse**: Capture pasangan Action & Result.
-   - **Input Enter**: Otomatis menangkap isian form / search bar (dengan masking data sensitif).
-   - **Hotkey `F8`**: Instant Screen Capture kapan saja.
-   - **Hotkey `F9`**: Active Modal Dialog Capture.
-   - **Floating HUD Bar**: Tombol kontrol di pojok browser yang otomatis sembunyi saat capture agar hasil gambar tetap bersih.
-5. **Multi-Instance & Profile Support**:
-   - Cocok untuk bekerja dengan banyak instance Odoo (Staging, Development, Production) atau web app apa pun.
-   - Session login tersimpan secara persisten per profil.
-6. **AI-Powered SOP Generator**:
-   - Terintegrasi dengan **Google Gemini**, **OpenAI**, dan **Ollama (Lokal & Offline)**.
-   - Mengubah jejak klik mentah menjadi panduan operasional (SOP) tingkat enterprise.
-7. **Model Context Protocol (MCP) & AI Agent Skill**:
-   - Dilengkapi **MCP Server bawaan** (`flowsnap-mcp`) dan **Agent Skill** agar AI Coding Assistant (Antigravity, Claude Desktop, Cursor) dapat merekam dan menyusun SOP secara otonom.
+1. **Chrome / Edge Browser Extension (Manifest V3)**:
+   - Rekam langsung di tab browser utama tanpa membuka instance Chromium baru.
+   - Shadow DOM Floating HUD (`Pause/Resume`, `Snap F8`, `Result ON/OFF`, `Redact`, `Stop`), dukungan multi-tab & `iframe`, serta auto-redaction field sensitif sebelum screenshot diambil.
+2. **Dual-Capture Otomatis (Aksi + Hasil) & Raw Frame Preservation**:
+   - **Action**: Menyorot elemen target dengan border merah neon + badge bernomor via `Sharp` SVG overlay.
+   - **Result**: Menangkap kondisi layar setelah aksi diproses.
+   - File mentah (`raw_step_*.png`) ikut disimpan agar langkah bisa diurutkan ulang atau di-blur ulang secara non-destruktif.
+3. **Studio Dashboard & Step Editor (`React + Vite + Tauri v2`)**:
+   - Live stream real-time via **Server-Sent Events (`SSE`)**.
+   - **Step Editor**: Hapus langkah salah klik, ubah urutan (drag-and-drop / tombol naik-turun), edit judul, deskripsi, & validasi per langkah.
+   - **Visual Blur / Redaction Canvas**: Gambar kotak blur tambahan langsung di atas screenshot untuk menyamarkan PII, email, nominal, atau token sebelum di-export.
+   - **Profile CRUD & AI Settings UI**: Kelola profil instance dan konfigurasi Gemini / OpenAI / Ollama langsung dari Studio.
+4. **Portable Exporters**:
+   - **Single-File HTML**: Seluruh gambar di-embed sebagai WebP/PNG base64 sehingga link/file tetap utuh saat dikirim via Slack atau email.
+   - **Native PDF**: Render langsung ke PDF A4 via headless Playwright.
+   - **ZIP Archive** & **Markdown (`GUIDE.md`)**.
+5. **AI Multimodal SOP Synthesizer & Built-in MCP Server**:
+   - Terintegrasi dengan **Google Gemini**, **OpenAI**, **Ollama (Lokal & Offline)**, serta fallback heuristik offline.
+   - Dilengkapi **MCP Server (`flowsnap-mcp`)** dan **Agent Skill** untuk Antigravity, Claude Desktop, Cursor, dan Windsurf.
 
 ---
 
 ## 🚀 Panduan Memulai (Quick Start)
 
-### 1. Kloning & Pemasangan Dependensi
+### 1. Instalasi Dependensi & Pengujian
 ```bash
-# Clone repositori via HTTPS atau SSH
 git clone https://github.com/lutv/flowsnap.git
-# atau: git clone git@github.com:lutv/flowsnap.git
-
 cd flowsnap
 npm install
-```
+npm --prefix ui install
 
-### 2. Validasi & Pengujian Otomatis
-Sebelum mulai merekam alur kerja, validasi kesiapan seluruh engine FlowSnap:
-```bash
-# Jalankan validasi end-to-end otomatis (diagnostik & simulasi browser headless)
-npm test
-
-# Atau jalankan seluruh suite unit & e2e test:
+npm run test:unit
 npm run test:all
 ```
 
-### 3. Mulai Merekam Alur
+### 2. Jalankan FlowSnap Studio & Engine Server
 ```bash
-# Mulai dengan target default
-./bin/flowsnap.mjs start
-
-# Atau tentukan URL target dan folder penyimpanan:
-./bin/flowsnap.mjs start --url https://staging.example.com --out ./recordings/setup-stage --title "SOP Setup Stage"
+./bin/flowsnap.mjs server
+# Buka http://127.0.0.1:3456 atau jalankan aplikasi desktop Tauri:
+npm run desktop:dev
 ```
 
-### 4. Rekam & Sintesis dengan AI (Gemini / OpenAI)
+### 3. Pasang Chrome / Edge Extension (Manifest V3)
+1. Buka `chrome://extensions` (atau `edge://extensions`).
+2. Aktifkan **Developer mode**.
+3. Klik **Load unpacked** dan pilih folder [`extension/`](extension/manifest.json).
+4. Klik ikon **FlowSnap** di toolbar, pastikan status `ENGINE: ONLINE`, lalu klik **MULAI REKAM**.
+
+### 4. Mode CLI & Playwright (Opsional / AI Agent)
 ```bash
-export GEMINI_API_KEY="AIzaSy..."
-./bin/flowsnap.mjs start --out ./recordings/setup-stage --ai --provider gemini
+./bin/flowsnap.mjs start --url https://staging.example.com --out ./recordings/setup-stage --title "SOP Setup Stage"
 ```
 
 ---
 
 ## 🤖 Integrasi AI Agents (MCP Server & Skill)
 
-FlowSnap dapat dikontrol langsung oleh AI Agent favorit Anda (**Antigravity**, **Claude Desktop**, **Cursor**, **Windsurf**).
-
-### ⚡ Setup Otomatis (1 Perintah)
-Cukup jalankan satu perintah ini, FlowSnap akan mendeteksi seluruh AI agent di komputer target dan otomatis mendaftarkan **MCP Server** serta memasang **Skill**:
-
 ```bash
-# Otomatis konfigurasi Antigravity, Claude Desktop, Cursor, dan Windsurf:
 npm run setup-agent
-
-# Atau via CLI:
-./bin/flowsnap.mjs setup-agent --target all
 ```
 
-Perintah ini otomatis:
-1. Mendaftarkan entry `flowsnap` ke file `mcp_config.json` / `claude_desktop_config.json` / `mcp.json`.
-2. Menghasilkan schema JSON alat diagnostik & lazy tools untuk Antigravity (`~/.gemini/antigravity-cli/mcp/flowsnap/`).
-3. Menginstal `SKILL.md` ke folder skill global & proyek (`~/.gemini/config/skills/flowsnap/` dan `.agents/skills/flowsnap/`).
-
----
-
-### 🛠️ Tools MCP yang Disediakan
-- `flowsnap_record_automated`: Perekaman alur UI headless otomatis dari daftar aksi JSON.
-- `flowsnap_generate_sop`: Re-generate dokumen `GUIDE.md` & `index.html` dari folder rekaman.
-- `flowsnap_ai_enhance`: Sintesis langkah rekaman menjadi SOP teknis formal via AI.
-- `flowsnap_list_profiles` & `flowsnap_get_profile`: Membaca konfigurasi instance/profil.
+Tools MCP yang tersedia:
+- `flowsnap_record_automated`: Perekaman UI headless otomatis dari daftar aksi JSON.
+- `flowsnap_generate_sop`: Re-generate `GUIDE.md` & `index.html`.
+- `flowsnap_ai_enhance`: Sintesis langkah rekaman menjadi SOP formal via AI.
+- `flowsnap_list_profiles`, `flowsnap_get_profile`, `flowsnap_set_profile`.
 - `flowsnap_validate`: Pre-flight diagnostik Playwright & browser.
 
-### 📚 Agent Skill (`SKILL.md`)
-Buku panduan instruksi agent tersedia di folder:
-- Local Project: [skills/flowsnap/SKILL.md](skills/flowsnap/SKILL.md)
-- Workspace Agent: [.agents/skills/flowsnap/SKILL.md](.agents/skills/flowsnap/SKILL.md)
-- Antigravity Workspace: `.agents/skills/flowsnap/SKILL.md`
-
 ---
 
-## 🛠️ Manajemen Profil Instance
+## 🗺️ Status Arsitektur
 
-```bash
-# Tambah profil baru
-./bin/flowsnap.mjs profile add prod https://app.example.com
-
-# Lihat profil
-./bin/flowsnap.mjs profiles
-
-# Jalankan profil tertentu
-./bin/flowsnap.mjs start --profile prod --out ./recordings/prod-guide
-```
-
----
-
-## 🤖 AI SOP Generator Standalone (`ai-enhance`)
-
-Sempurnakan panduan yang sudah direkam tanpa perlu merekam ulang:
-```bash
-# Menggunakan Gemini (Default)
-./bin/flowsnap.mjs ai-enhance --out ./recordings/setup-stage --provider gemini --ai-key YOUR_KEY
-
-# Atau menggunakan Ollama (Lokal & Gratis)
-./bin/flowsnap.mjs ai-enhance --out ./recordings/setup-stage --provider ollama
-```
-
----
-
-## 🗺️ Roadmap Menuju Native Desktop App
-
-- [x] **Fase 1 (CLI Core Engine & Multi-Agent MCP)**:
-  - Browser automation, dual-capture, floating HUD.
-  - Interactive Lightbox Web Viewer & Print-ready stylesheet.
-  - Military-grade Auto-Redaction untuk password dan kredensial sensitif.
-  - Built-in MCP Server (`flowsnap-mcp`) & Antigravity/Claude Agent Skill.
-- [ ] **Fase 2 (Native Desktop App via Tauri v2 + Rust)**:
-  - GUI minimalis modern untuk setting target URL, profiles, hotkeys, dan output viewer.
-  - Native global hotkey capture lintas aplikasi desktop (bukan hanya browser).
-  - Built-in visual canvas editor untuk blur data sensitif manual tambahan.
-  - One-click export ke PDF & Word (.docx).
+- [x] **CLI Core Engine & Multi-Agent MCP (`flowsnap-mcp`)**
+- [x] **Native Desktop App via Tauri v2 + Rust**
+- [x] **Chrome / Edge Manifest V3 Extension (`extension/`)**
+- [x] **Modular Studio Step Editor, Visual Blur Canvas & SSE Stream (`ui/`)**
+- [x] **Portable Exporters (Single-File HTML, Native PDF, ZIP, Markdown)**
 
 ---
 
 ## 📄 Lisensi
-MIT License. Bebas digunakan dan dimodifikasi untuk kebutuhan internal tim maupun open-source.
+MIT License.
