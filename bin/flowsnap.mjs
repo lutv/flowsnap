@@ -40,6 +40,7 @@ function printHelp() {
   --title <text>      Judul dokumen panduan / SOP
   --target <client>   Target client untuk setup-agent (all | antigravity | claude | cursor | windsurf)
   --no-result         Hanya rekam aksi klik (nonaktifkan capture result)
+  --no-redact         Nonaktifkan blur auto-redaction pada input sensitif
   --ai                Langsung enhance panduan dengan AI setelah rekaman selesai
   --ai-key <key>      API Key untuk AI (Gemini / OpenAI)
   --provider <prov>   AI Provider: gemini | openai | ollama (default: gemini)
@@ -74,6 +75,7 @@ function parseArgs(args) {
     else if (arg === '--ai-key' && args[i + 1]) parsed.params.aiKey = args[++i];
     else if (arg === '--provider' && args[i + 1]) parsed.params.provider = args[++i];
     else if (arg === '--no-result') parsed.params.noResult = true;
+    else if (arg === '--no-redact') parsed.params.noRedact = true;
     else if (arg === '--ai') parsed.params.runAI = true;
     else if (arg === '--resume') parsed.params.resume = true;
     else if (arg === '--help' || arg === '-h') parsed.params.help = true;
@@ -131,11 +133,12 @@ async function handleStart(params) {
   const { page, browser } = await browserMgr.launch({ autoNavigate: false });
 
   const generator = new GuideGenerator(outDir, { title });
+  const redaction = params.noRedact ? { ...prof.redaction, enabled: false } : prof.redaction;
   const recorder = new ActionRecorder(page, {
     outDir,
     autoResult,
     postWaitMs: prof.postWaitMs,
-    redaction: prof.redaction,
+    redaction,
     resume: params.resume,
     onStepCaptured: (step, allSteps) => {
       generator.generate(allSteps);
@@ -154,9 +157,19 @@ async function handleStart(params) {
 
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   await new Promise((resolve) => {
-    rl.question('', () => resolve());
-    browser.on('disconnected', () => resolve());
-    page.on('close', () => resolve());
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      process.off('SIGINT', finish);
+      process.off('SIGTERM', finish);
+      resolve();
+    };
+    process.once('SIGINT', finish);
+    process.once('SIGTERM', finish);
+    rl.question('', finish);
+    browser.on('disconnected', finish);
+    page.on('close', finish);
   });
   rl.close();
 
@@ -285,11 +298,12 @@ async function handleSetupAgent(params) {
 
 async function handleServer(params) {
   const port = parseInt(params.port || process.env.FLOWSNAP_PORT || '3456', 10);
+  const host = process.env.FLOWSNAP_HOST || '127.0.0.1';
   const { createFlowSnapServer } = await import('../src/server.mjs');
   const server = createFlowSnapServer();
-  server.listen(port, '0.0.0.0', () => {
+  server.listen(port, host, () => {
     console.log(`\n\x1b[35m===============================================================\x1b[0m`);
-    console.log(`\x1b[1m\x1b[32m  📸 FLOWSNAP ENGINE SERVER RUNNING ON: http://127.0.0.1:${port}\x1b[0m`);
+    console.log(`\x1b[1m\x1b[32m  📸 FLOWSNAP ENGINE SERVER RUNNING ON: http://${host}:${port}\x1b[0m`);
     console.log(`\x1b[35m===============================================================\x1b[0m\n`);
   });
 }

@@ -229,8 +229,12 @@ export class FlowSnapMCPServer {
               await page.waitForTimeout(250);
             }
             await recorder.waitForIdle();
-          } else if (action.type === 'snapshot' || (action.type === 'press_key' && action.key === 'F8')) {
+          } else if (action.type === 'snapshot') {
             await page.keyboard.press('F8');
+            await page.waitForTimeout(50);
+            await recorder.waitForIdle();
+          } else if (action.type === 'press_key' && action.key) {
+            await page.keyboard.press(action.key);
             await page.waitForTimeout(50);
             await recorder.waitForIdle();
           } else if (action.type === 'wait') {

@@ -5,6 +5,7 @@ node_modules/
 recordings/
 screenshot/
 screenshots/
+!docs/screenshots/
 tmp/
 sessions/
 *.log
@@ -36,3 +37,9 @@ build/
 src-tauri/target/
 src-tauri/resources/*
 !src-tauri/resources/.gitkeep
+
+# Meta7 Design & Verification Workspace
+projects/
+scratchs/
+provness/
+ref/
