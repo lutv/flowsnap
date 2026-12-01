@@ -1,9 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import sharp from 'sharp';
-
-// Disable internal caching in sharp to guarantee zero memory retention
-sharp.cache(false);
+import { FrameAnnotator } from './annotator.mjs';
+import { generateStepId, normalizeStepRecord } from './store.mjs';
 
 export class ActionRecorder {
   constructor(page, options = {}) {
@@ -13,7 +11,8 @@ export class ActionRecorder {
     this.postWaitMs = options.postWaitMs || 800;
     this.redaction = options.redaction || { enabled: true, blurRadius: 10 };
     this.onStepCaptured = options.onStepCaptured || (() => {});
-    
+    this.annotator = options.annotator || new FrameAnnotator();
+
     this.stepCounter = 0;
     this.recordedSteps = [];
     this.isCapturing = false;
@@ -26,7 +25,10 @@ export class ActionRecorder {
       const manifestPath = path.join(this.outDir, 'steps.json');
       if (fs.existsSync(manifestPath)) {
         try {
-          this.recordedSteps = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
+          const loaded = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
+          this.recordedSteps = Array.isArray(loaded)
+            ? loaded.map((item, idx) => normalizeStepRecord(item, idx + 1))
+            : [];
           this.stepCounter = this.recordedSteps.length;
           console.log(`\x1b[35m[FlowSnap Resume]\x1b[0m Melanjutkan sesi "${path.basename(this.outDir)}" dari langkah #${this.stepCounter}...`);
         } catch (e) {
@@ -49,7 +51,6 @@ export class ActionRecorder {
 
     await this.page.addInitScript(this.getClientScript());
 
-    // Also evaluate immediately on existing document if already loaded
     try {
       await this.page.evaluate(this.getClientScript());
     } catch {}
@@ -77,7 +78,7 @@ export class ActionRecorder {
       if (Date.now() - start > timeoutMs) {
         throw new Error(`Timeout menunggu ActionRecorder idle (${timeoutMs}ms)`);
       }
-      await new Promise(r => setTimeout(r, 50));
+      await new Promise((r) => setTimeout(r, 50));
     }
   }
 
@@ -91,45 +92,58 @@ export class ActionRecorder {
         .replace(/^_+|_+$/g, '')
         .slice(0, 32) || 'action';
 
-      // 1. CAPTURE ACTION (BEFORE / TARGET)
       const actionFilename = `step_${stepPad}_01_action_${safeLabel}.png`;
+      const rawActionFilename = `raw_${actionFilename}`;
       const actionFilePath = path.join(this.outDir, actionFilename);
+      const rawActionFilePath = path.join(this.outDir, rawActionFilename);
 
-      // Instant clean screenshot (No DOM pollution)
       const cleanBuffer = await this.captureCleanBuffer();
+      const shouldHighlight = Boolean(data.coords && data.type !== 'manual_screen');
 
-      // Annotate precise bounding box + badge via Backend Sharp Engine
-      if (data.coords && data.type !== 'manual_screen') {
-        await this.annotateActionScreenshot(cleanBuffer, data.coords, this.stepCounter, actionFilePath);
-      } else {
-        fs.writeFileSync(actionFilePath, cleanBuffer);
-      }
+      await this.annotator.writeRawAndAnnotated({
+        rawBuffer: cleanBuffer,
+        rawPath: rawActionFilePath,
+        outputPath: actionFilePath,
+        coords: shouldHighlight ? data.coords : null,
+        stepNumber: shouldHighlight ? this.stepCounter : null,
+        includeHighlight: shouldHighlight,
+        fallbackToRaw: true
+      });
 
       console.log(`\x1b[33m[Step ${this.stepCounter}.1 ACTION]\x1b[0m ${data.type.toUpperCase()}: "${data.label}" -> \x1b[34m${actionFilename}\x1b[0m`);
 
-      // 2. CAPTURE RESULT (AFTER)
       let resultFilename = null;
+      let rawResultFilename = null;
       if (this.autoResult && data.type !== 'manual_screen') {
         await this.page.waitForTimeout(this.postWaitMs);
 
         const resPad = String(this.stepCounter).padStart(3, '0');
         resultFilename = `step_${resPad}_02_result_${safeLabel}.png`;
+        rawResultFilename = `raw_${resultFilename}`;
         const resultFilePath = path.join(this.outDir, resultFilename);
+        const rawResultFilePath = path.join(this.outDir, rawResultFilename);
 
         const resultBuffer = await this.captureCleanBuffer();
+        fs.writeFileSync(rawResultFilePath, resultBuffer);
         fs.writeFileSync(resultFilePath, resultBuffer);
         console.log(`\x1b[32m[Step ${this.stepCounter}.2 RESULT]\x1b[0m Hasil -> \x1b[34m${resultFilename}\x1b[0m`);
       }
 
       const stepRecord = {
+        id: generateStepId(),
         step: this.stepCounter,
+        source: 'playwright',
         type: data.type,
         label: data.label,
         tag: data.tag,
         url: data.url,
+        coords: data.coords || null,
+        rawActionFile: rawActionFilename,
         actionFile: actionFilename,
+        rawResultFile: rawResultFilename,
         resultFile: resultFilename,
         isRedacted: !!data.isRedacted,
+        redactions: [],
         timestamp: new Date().toISOString()
       };
 
@@ -142,7 +156,6 @@ export class ActionRecorder {
   }
 
   async captureCleanBuffer() {
-    // Hide HUD and apply blur redaction before taking screenshot
     await this.page.evaluate((redactionCfg) => {
       const hud = document.getElementById('flowsnap-floating-hud');
       if (hud) hud.style.display = 'none';
@@ -158,7 +171,6 @@ export class ActionRecorder {
     await this.page.waitForTimeout(30);
     const buffer = await this.page.screenshot({ fullPage: false });
 
-    // Restore HUD and remove redaction styles after capture
     await this.page.evaluate(() => {
       const hud = document.getElementById('flowsnap-floating-hud');
       if (hud) hud.style.display = 'flex';
@@ -171,84 +183,11 @@ export class ActionRecorder {
     return buffer;
   }
 
-  async annotateActionScreenshot(rawBuffer, coords, stepNumber, outputPath) {
-    try {
-      const meta = await sharp(rawBuffer).metadata();
-      const imgW = meta.width;
-      const imgH = meta.height;
-
-      // Coordinate scaling based on viewport dimension vs screenshot resolution
-      const winW = coords.winW || imgW;
-      const winH = coords.winH || imgH;
-      const scaleX = winW > 0 ? imgW / winW : 1;
-      const scaleY = winH > 0 ? imgH / winH : 1;
-
-      let boxX = Math.round(coords.x * scaleX);
-      let boxY = Math.round(coords.y * scaleY);
-      let boxW = Math.round(coords.width * scaleX);
-      let boxH = Math.round(coords.height * scaleY);
-
-      let svgElements = '';
-
-      if (boxW > 4 && boxH > 4) {
-        // High-precision bounding box with small padding
-        const pad = 4;
-        const x = Math.max(2, boxX - pad);
-        const y = Math.max(2, boxY - pad);
-        const w = Math.min(imgW - x - 2, boxW + (pad * 2));
-        const h = Math.min(imgH - y - 2, boxH + (pad * 2));
-
-        // Position badge safely: if near top edge, place below box
-        const badgeX = x;
-        const badgeY = y > 24 ? y - 10 : y + h + 10;
-
-        svgElements = `
-          <filter id="fs-glow" x="-20%" y="-20%" width="140%" height="140%">
-            <feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#000000" flood-opacity="0.85"/>
-          </filter>
-          <!-- Red Precision Bounding Box -->
-          <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="none" stroke="#ff0055" stroke-width="3.5" filter="url(#fs-glow)" />
-          <!-- Inner Crisp Border -->
-          <rect x="${x + 1}" y="${y + 1}" width="${Math.max(0, w - 2)}" height="${Math.max(0, h - 2)}" rx="5" fill="none" stroke="#ffffff" stroke-width="1" stroke-opacity="0.4" />
-          <!-- Step Number Badge Circle -->
-          <circle cx="${badgeX}" cy="${badgeY}" r="13" fill="#ff0055" stroke="#ffffff" stroke-width="1.5" filter="url(#fs-glow)" />
-          <!-- Step Number Text -->
-          <text x="${badgeX}" y="${badgeY + 4.5}" fill="#ffffff" font-size="11" font-weight="900" text-anchor="middle" font-family="system-ui, -apple-system, monospace">${stepNumber}</text>
-        `;
-      } else {
-        // Fallback: draw target bullseye on click coordinates
-        const clickX = Math.round((coords.clickX || coords.x) * scaleX);
-        const clickY = Math.round((coords.clickY || coords.y) * scaleY);
-
-        svgElements = `
-          <filter id="fs-glow" x="-30%" y="-30%" width="160%" height="160%">
-            <feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#000000" flood-opacity="0.85"/>
-          </filter>
-          <circle cx="${clickX}" cy="${clickY}" r="22" fill="rgba(255, 0, 85, 0.15)" stroke="#ff0055" stroke-width="3" filter="url(#fs-glow)" />
-          <circle cx="${clickX}" cy="${clickY}" r="5" fill="#ff0055" stroke="#ffffff" stroke-width="1.5" />
-          <circle cx="${clickX + 16}" cy="${clickY - 16}" r="12" fill="#ff0055" stroke="#ffffff" stroke-width="1.5" filter="url(#fs-glow)" />
-          <text x="${clickX + 16}" y="${clickY - 12}" fill="#ffffff" font-size="10" font-weight="900" text-anchor="middle" font-family="system-ui, monospace">${stepNumber}</text>
-        `;
-      }
-
-      const svgOverlay = `<svg width="${imgW}" height="${imgH}" xmlns="http://www.w3.org/2000/svg">${svgElements}</svg>`;
-
-      await sharp(rawBuffer)
-        .composite([{ input: Buffer.from(svgOverlay), top: 0, left: 0 }])
-        .png({ compressionLevel: 7 })
-        .toFile(outputPath);
-    } catch (err) {
-      console.error('[ActionRecorder] Error annotating action image with sharp:', err.message);
-      fs.writeFileSync(outputPath, rawBuffer);
-    }
-  }
-
   saveManifest() {
-    fs.writeFileSync(
-      path.join(this.outDir, 'steps.json'),
-      JSON.stringify(this.recordedSteps, null, 2),
-      'utf-8'
-    );
+    const target = path.join(this.outDir, 'steps.json');
+    const tmp = `${target}.tmp.${process.pid}.${Date.now()}`;
+    fs.writeFileSync(tmp, JSON.stringify(this.recordedSteps, null, 2), 'utf-8');
+    fs.renameSync(tmp, target);
   }
 
   getClientScript() {
@@ -349,7 +288,6 @@ export class ActionRecorder {
         });
       }
 
-      // 1. POINTERDOWN LISTENER (Capture exact coordinates at the earliest instant)
       document.addEventListener('pointerdown', (e) => {
         const target = e.target;
         if (!target) return;
@@ -370,7 +308,6 @@ export class ActionRecorder {
           dpr
         };
 
-        // Instant visual feedback for human operator in browser
         showInstantRipple(e.clientX, e.clientY);
 
         if (window.onFlowSnapEvent) {
@@ -384,7 +321,6 @@ export class ActionRecorder {
         }
       }, true);
 
-      // 2. SHORTCUTS & INPUT SUBMITS
       document.addEventListener('keydown', (e) => {
         if (e.key === 'F8') {
           e.preventDefault();
@@ -436,7 +372,6 @@ export class ActionRecorder {
         }
       }, true);
 
-      // 3. FLOATING HUD
       function injectHUD() {
         if (document.getElementById('flowsnap-floating-hud')) return;
 
@@ -499,10 +434,8 @@ export class ActionRecorder {
         }
       }
 
-      // 1. Try instantly
       ensureHUD();
 
-      // 2. Watch for <body> creation immediately without waiting for DOMContentLoaded/assets
       if (!document.getElementById('flowsnap-floating-hud')) {
         const obs = new MutationObserver(() => {
           if (document.body) {
@@ -516,7 +449,6 @@ export class ActionRecorder {
         document.addEventListener('DOMContentLoaded', ensureHUD, { once: true });
       }
 
-      // 3. Keep HUD persistent across dynamic Single Page Application (SPA) DOM resets
       if (!window.__flowSnapHudInterval) {
         window.__flowSnapHudInterval = setInterval(() => {
           if (!document.getElementById('flowsnap-floating-hud') && document.body) {

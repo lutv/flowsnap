@@ -197,6 +197,14 @@ export class GuideGenerator {
     .step-desc { margin-bottom: 16px; color: #cbd5e1; font-size: 14px; }
     .step-desc strong { color: #f8fafc; }
     .step-desc small { color: #64748b; font-family: monospace; }
+    .step-validation {
+      margin-bottom: 16px;
+      padding: 8px 12px;
+      border-left: 3px solid #10b981;
+      background: rgba(16, 185, 129, 0.08);
+      color: #a7f3d0;
+      font-size: 13px;
+    }
     
     .img-grid { display: grid; grid-template-columns: 1fr; gap: 20px; }
     @media(min-width: 820px) {
@@ -316,6 +324,7 @@ export class GuideGenerator {
         </div>
         <div class="step-body">
           <div class="step-desc">${stepDesc}</div>
+          ${s.aiValidation ? `<div class="step-validation"><strong>Validasi:</strong> ${this.escapeHtml(s.aiValidation)}</div>` : ''}
           <div class="img-grid ${s.resultFile ? 'dual' : ''}">
             <div class="img-box">
               <h4><span>🎯 TARGET AKSI (KLIK)</span> <small style="color:var(--text-muted); font-size:10px;">Klik gambar untuk zoom</small></h4>
